@@ -1,0 +1,6 @@
+{
+  "name": "TimeBank",
+  "description": "Track extra overtime minutes, redeem them as leave or holidays, and see the exact overtime dates linked to every leave taken.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

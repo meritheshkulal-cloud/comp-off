@@ -1,0 +1,219 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Reusable Primitives ----------
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isOwnerVerified(userId) {
+      return isOwner(userId) && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidDateString(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTimeString(val) {
+      return val is string && val.size() <= 5 && val.matches('^$|^\\d{2}:\\d{2}$');
+    }
+
+    // ---------- Validation Blueprints ----------
+
+    function isValidOvertimeEntry(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'date', 'durationMinutes', 'startTime', 'endTime', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'date', 'durationMinutes', 'startTime', 'endTime', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidDateString(data.date)
+        && data.durationMinutes is int
+        && data.durationMinutes >= 1
+        && data.durationMinutes <= 1440
+        && isValidTimeString(data.startTime)
+        && isValidTimeString(data.endTime)
+        && data.note is string
+        && data.note.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidManualAllocations(allocs) {
+      return allocs is list
+        && allocs.size() <= 20
+        && (
+          allocs.size() == 0
+          || (
+            allocs[0] is map
+            && allocs[0].keys().hasAll(['overtimeId', 'minutes'])
+            && allocs[0].keys().hasOnly(['overtimeId', 'minutes'])
+            && allocs[0].overtimeId is string
+            && isValidId(allocs[0].overtimeId)
+            && allocs[0].minutes is int
+            && allocs[0].minutes >= 1
+            && allocs[0].minutes <= 1440
+          )
+        );
+    }
+
+    function isValidLeaveEntry(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'date', 'durationMinutes', 'note', 'allocationMode', 'manualAllocations', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'date', 'durationMinutes', 'note', 'allocationMode', 'manualAllocations', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidDateString(data.date)
+        && data.durationMinutes is int
+        && data.durationMinutes >= 1
+        && data.durationMinutes <= 1440
+        && data.note is string
+        && data.note.size() <= 200
+        && data.allocationMode is string
+        && (data.allocationMode == 'auto' || data.allocationMode == 'manual')
+        && isValidManualAllocations(data.manualAllocations)
+        && (data.allocationMode == 'manual' || data.manualAllocations.size() == 0)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPreferences(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'workdayMinutes', 'matchOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'workdayMinutes', 'matchOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.workdayMinutes is int
+        && data.workdayMinutes >= 60
+        && data.workdayMinutes <= 1440
+        && data.matchOrder is string
+        && (data.matchOrder == 'fifo' || data.matchOrder == 'lifo')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------- Collection Rules ----------
+
+    match /users/{userId}/overtimeEntries/{entryId} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(entryId) && isOwner(userId) && (resource == null || resource.data.ownerId == request.auth.uid);
+      allow list: if isSignedIn() && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isOwnerVerified(userId)
+        && isValidId(userId)
+        && isValidId(entryId)
+        && isValidOvertimeEntry(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwnerVerified(userId)
+        && isValidId(userId)
+        && isValidId(entryId)
+        && isValidOvertimeEntry(incoming(), userId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'date', 'durationMinutes', 'startTime', 'endTime', 'note', 'updatedAt'
+        ]);
+
+      allow delete: if isOwnerVerified(userId)
+        && isValidId(userId)
+        && isValidId(entryId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/leaveEntries/{entryId} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(entryId) && isOwner(userId) && (resource == null || resource.data.ownerId == request.auth.uid);
+      allow list: if isSignedIn() && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isOwnerVerified(userId)
+        && isValidId(userId)
+        && isValidId(entryId)
+        && isValidLeaveEntry(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwnerVerified(userId)
+        && isValidId(userId)
+        && isValidId(entryId)
+        && isValidLeaveEntry(incoming(), userId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'date', 'durationMinutes', 'note', 'allocationMode', 'manualAllocations', 'updatedAt'
+        ]);
+
+      allow delete: if isOwnerVerified(userId)
+        && isValidId(userId)
+        && isValidId(entryId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(userId) && settingId == 'preferences' && isOwner(userId) && (resource == null || resource.data.ownerId == request.auth.uid);
+      allow list: if false;
+
+      allow create: if isOwnerVerified(userId)
+        && isValidId(userId)
+        && settingId == 'preferences'
+        && isValidUserPreferences(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwnerVerified(userId)
+        && isValidId(userId)
+        && settingId == 'preferences'
+        && isValidUserPreferences(incoming(), userId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'workdayMinutes', 'matchOrder', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+  }
+}

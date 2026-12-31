@@ -1,0 +1,184 @@
+{
+  "entities": {
+    "OvertimeEntry": {
+      "title": "Overtime Entry",
+      "description": "A record of extra work completed by the user on a specific date that adds time to their comp-off bank.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "format": "date",
+          "description": "Calendar date the overtime was worked (YYYY-MM-DD).",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "durationMinutes": {
+          "type": "integer",
+          "description": "Total extra minutes worked (1 to 1440)."
+        },
+        "startTime": {
+          "type": "string",
+          "description": "Optional start time in 24-hour HH:MM format, or empty string.",
+          "maxLength": 5,
+          "pattern": "^$|^\\d{2}:\\d{2}$"
+        },
+        "endTime": {
+          "type": "string",
+          "description": "Optional end time in 24-hour HH:MM format, or empty string.",
+          "maxLength": 5,
+          "pattern": "^$|^\\d{2}:\\d{2}$"
+        },
+        "note": {
+          "type": "string",
+          "description": "Short description of the extra work performed.",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the entry was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the entry was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "durationMinutes",
+        "startTime",
+        "endTime",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaveEntry": {
+      "title": "Leave Entry",
+      "description": "A record of leave or holiday time taken by the user, linked to overtime entries automatically or manually.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "format": "date",
+          "description": "Calendar date the leave was taken (YYYY-MM-DD).",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "durationMinutes": {
+          "type": "integer",
+          "description": "Total leave minutes taken (1 to 1440)."
+        },
+        "note": {
+          "type": "string",
+          "description": "Reason or description for the leave or holiday.",
+          "maxLength": 200
+        },
+        "allocationMode": {
+          "type": "string",
+          "description": "Whether overtime sources are matched automatically or picked manually.",
+          "enum": ["auto", "manual"]
+        },
+        "manualAllocations": {
+          "type": "array",
+          "description": "Bounded list (max 20) of explicit { overtimeId, minutes } overrides when allocationMode is manual."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the entry was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the entry was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "durationMinutes",
+        "note",
+        "allocationMode",
+        "manualAllocations",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPreferences": {
+      "title": "User Preferences",
+      "description": "Personal settings for standard workday length and default overtime matching order.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workdayMinutes": {
+          "type": "integer",
+          "description": "Standard workday duration in minutes (60 to 1440)."
+        },
+        "matchOrder": {
+          "type": "string",
+          "description": "Default matching order for automatic overtime redemption.",
+          "enum": ["fifo", "lifo"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when settings were initialized."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when settings were last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "workdayMinutes",
+        "matchOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/overtimeEntries/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/OvertimeEntry"
+      },
+      "description": "Private overtime log entries owned strictly by userId."
+    },
+    "/users/{userId}/leaveEntries/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/LeaveEntry"
+      },
+      "description": "Private leave and holiday entries owned strictly by userId."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": {
+        "$ref": "#/entities/UserPreferences"
+      },
+      "description": "Private user preference document (id: preferences) owned strictly by userId."
+    }
+  }
+}
